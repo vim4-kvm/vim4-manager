@@ -119,10 +119,10 @@ class PowerTest(unittest.TestCase):
                 run.assert_not_called()
                 history.assert_not_called()
 
-    def test_blacklisted_kernel_owner_reports_only_firmware_handoff(self):
+    def test_reserved_controller_reports_only_firmware_handoff(self):
         firmware = {'contract': None, 'timedOut': True, 'typecFallback': True, 'rp': '3A'}
         with patch.object(helper.vim4pd, 'kernel_power', return_value=None), \
-                patch.object(helper.vim4pd, 'kernel_pd_enabled', return_value=True), \
+                patch.object(helper.vim4pd, 'kernel_pd_reserved', return_value=True), \
                 patch.object(helper, 'firmware_power', return_value=firmware), \
                 patch.object(helper.subprocess, 'check_output') as run, \
                 patch.object(helper, 'previous_contract') as history:
@@ -131,6 +131,31 @@ class PowerTest(unittest.TestCase):
                                   'firmwarePD': firmware})
         run.assert_not_called()
         history.assert_not_called()
+
+    def test_blacklisted_controller_reports_linux_repair(self):
+        # module_blacklist frees the declared controller for the boot repair.
+        firmware = {'contract': {'voltageV': 5, 'currentA': 3}, 'rdo': '1401912c'}
+        last = {'voltageV': 5, 'currentA': 3, 'usbComm': True, 'origin': 'linux'}
+        with patch.object(helper.vim4pd, 'kernel_power', return_value=None), \
+                patch.object(helper.vim4pd, 'kernel_pd_enabled', return_value=True), \
+                patch.object(helper.vim4pd, 'kernel_pd_blacklisted', return_value=True), \
+                patch.object(helper, 'firmware_power', return_value=firmware), \
+                patch.object(helper.Path, 'is_file', return_value=False), \
+                patch.object(helper.subprocess, 'check_output', side_effect=OSError) as run, \
+                patch.object(helper, 'previous_contract', return_value=last):
+            result = helper.power_status()
+        run.assert_called_once()
+        self.assertEqual(result['lastContract'], last)
+        self.assertEqual(result['firmwarePD'], firmware)
+
+    def test_older_board_reader_keeps_declared_controller_reserved(self):
+        with patch.object(helper.vim4pd, 'kernel_power', return_value=None), \
+                patch.object(helper.vim4pd, 'kernel_pd_reserved', None), \
+                patch.object(helper.vim4pd, 'kernel_pd_enabled', return_value=True), \
+                patch.object(helper, 'firmware_power', return_value=None), \
+                patch.object(helper.subprocess, 'check_output') as run:
+            self.assertEqual(helper.power_status(), {'vbusPresent': None, 'bootContract': None})
+        run.assert_not_called()
 
     def test_cross_boot_history_is_included_in_power_status(self):
         last = {'voltageV': 5, 'currentA': 3, 'usbComm': True, 'rdo': '1304b12c',

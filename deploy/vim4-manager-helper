@@ -183,9 +183,12 @@ def power_status():
     if kernel is not None:
         result['kernelPD'] = kernel
         return result
-    # A declared controller blacklisted from TCPM keeps the U-Boot contract;
-    # userspace still never probes it over raw I2C.
-    if getattr(vim4pd, 'kernel_pd_enabled', lambda: False)():
+    # A declared controller is TCPM's unless module_blacklist keeps fusb302
+    # from ever binding; then the legacy boot repair and its status apply.
+    # Older board readers lack kernel_pd_reserved and never repair it.
+    reserved = getattr(vim4pd, 'kernel_pd_reserved', None) or \
+        getattr(vim4pd, 'kernel_pd_enabled', lambda: False)
+    if reserved():
         return result
     # Packaged and manual board installs use different fixed locations.
     binary = next((p for p in ('/usr/sbin/usb-pd-init', '/usr/local/sbin/usb-pd-init')
